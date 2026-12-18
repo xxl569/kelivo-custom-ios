@@ -55,7 +55,13 @@ jobs:
 
       - name: 准备 iSH 沙箱产物
         run: |
-          brew install meson ninja llvm lld
+          brew install meson ninja llvm lld libarchive pkg-config
+          LIBARCHIVE_PREFIX="$(brew --prefix libarchive)"
+          export PKG_CONFIG_PATH="${LIBARCHIVE_PREFIX}/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+          export LDFLAGS="-L${LIBARCHIVE_PREFIX}/lib ${LDFLAGS:-}"
+          export CPPFLAGS="-I${LIBARCHIVE_PREFIX}/include ${CPPFLAGS:-}"
+          export LIBRARY_PATH="${LIBARCHIVE_PREFIX}/lib:${LIBRARY_PATH:-}"
+          export CPATH="${LIBARCHIVE_PREFIX}/include:${CPATH:-}"
           ios/sandbox/ensure_artifacts.sh
 
       - name: 构建 iOS 无签名 IPA
