@@ -610,6 +610,7 @@ final class BusinessSettingsRouter {
             'avatar',
             'chatModelProvider',
             'chatModelId',
+            'ttsVoice',
             'systemPrompt',
             'messageTemplate',
             'background',

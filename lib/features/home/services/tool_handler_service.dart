@@ -1013,7 +1013,9 @@ class ToolHandlerService {
                 throw StateError('Text-to-speech is unavailable.');
               }
               unawaited(
-                tts.speak(text).catchError((Object error, StackTrace stack) {
+                tts
+                    .speak(text, voiceOverride: assistant.ttsVoice)
+                    .catchError((Object error, StackTrace stack) {
                   FlutterError.reportError(
                     FlutterErrorDetails(
                       exception: error,

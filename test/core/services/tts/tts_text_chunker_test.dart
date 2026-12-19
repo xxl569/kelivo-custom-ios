@@ -1,3 +1,5 @@
+import 'package:Kelivo/core/models/assistant.dart';
+import 'package:Kelivo/core/services/tts/network_tts.dart';
 import 'package:Kelivo/core/services/tts/tts_text_chunker.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,6 +66,77 @@ void main() {
       expect(chunks.first.text.length, lessThanOrEqualTo(20));
       expect(chunks.map((c) => c.text).join(), source);
       expect(chunks.last.endOffset, source.length);
+    });
+  });
+
+  group('Custom Assistant TTS voice binding & cloud auto-wake', () {
+    test('Assistant serializes, deserializes and clears ttsVoice cleanly', () {
+      const a = Assistant(id: 'a1', name: '久远', ttsVoice: 'kuon');
+      final json = a.toJson();
+      expect(json['ttsVoice'], 'kuon');
+
+      final restored = Assistant.fromJson(json);
+      expect(restored.ttsVoice, 'kuon');
+
+      final cleared = restored.copyWith(clearTtsVoice: true);
+      expect(cleared.ttsVoice, isNull);
+
+      final legacy = Assistant.fromJson({'id': 'a2', 'name': '旧助手'});
+      expect(legacy.ttsVoice, isNull);
+    });
+
+    test('applyTtsVoiceOverride replaces OpenAI voice while preserving wakeUrl', () {
+      final base = OpenAiTtsOptions(
+        id: 'svc1',
+        enabled: true,
+        name: 'Yinse Cloud',
+        apiKey: 'sk-test',
+        baseUrl: 'https://tts.200203071.xyz/v1',
+        model: 'tts-1',
+        voice: 'kuon',
+        wakeUrl: 'https://example.com/wake',
+      );
+
+      final unchanged = applyTtsVoiceOverride(base, '  ');
+      expect(identical(unchanged, base), isTrue);
+
+      final overridden =
+          applyTtsVoiceOverride(base, 'firefly') as OpenAiTtsOptions;
+      expect(overridden.voice, 'firefly');
+      expect(overridden.wakeUrl, 'https://example.com/wake');
+      expect(overridden.baseUrl, base.baseUrl);
+    });
+
+    test('OpenAiTtsOptions wakeUrl round-trip and auto-derivation for Yinse host', () {
+      final explicit = OpenAiTtsOptions(
+        enabled: true,
+        name: 'Custom',
+        apiKey: 'sk-abc',
+        baseUrl: 'https://custom.local/v1',
+        model: 'tts-1',
+        voice: 'kuon',
+        wakeUrl: 'https://ctrl.local/start?key=1',
+      );
+      final parsed =
+          TtsServiceOptions.fromJson(explicit.toJson()) as OpenAiTtsOptions;
+      expect(parsed.wakeUrl, 'https://ctrl.local/start?key=1');
+      expect(
+        NetworkTtsService.resolveOpenAiWakeUrl(parsed),
+        'https://ctrl.local/start?key=1',
+      );
+
+      final autoYinse = OpenAiTtsOptions(
+        enabled: true,
+        name: 'Yinse',
+        apiKey: 'sk-yinse-123',
+        baseUrl: 'https://tts.200203071.xyz/v1',
+        model: 'tts-1',
+        voice: 'kuon',
+      );
+      expect(
+        NetworkTtsService.resolveOpenAiWakeUrl(autoYinse),
+        'https://tts-ctrl.200203071.xyz/start?key=sk-yinse-123&format=text',
+      );
     });
   });
 }

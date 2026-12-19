@@ -703,8 +703,15 @@ void _replayTextToSpeech(BuildContext context, String text) {
     return;
   }
 
+  String? boundVoice;
+  try {
+    boundVoice = context.read<AssistantProvider>().currentAssistant?.ttsVoice;
+  } catch (_) {}
+
   unawaited(
-    tts.speak(content).catchError((Object error, StackTrace stack) {
+    tts
+        .speak(content, voiceOverride: boundVoice)
+        .catchError((Object error, StackTrace stack) {
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,

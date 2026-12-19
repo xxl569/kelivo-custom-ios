@@ -186,6 +186,18 @@ class _BasicSettingsTabState extends State<_BasicSettingsTab> {
                 onTap: () => _showMaxTokensSheet(context, a),
               ),
               _iosDivider(context),
+              // 助手专属 TTS 音色绑定
+              _iosNavRow(
+                context,
+                icon: Lucide.Volume2,
+                label: '专属语音音色 (TTS)',
+                detailText:
+                    (a.ttsVoice != null && a.ttsVoice!.trim().isNotEmpty)
+                    ? a.ttsVoice!.trim()
+                    : '跟随全局默认',
+                onTap: () => _showTtsVoiceSheet(context, a),
+              ),
+              _iosDivider(context),
               AssistantDefaultWorkspaceRow(assistantId: widget.assistantId),
               _iosDivider(context),
               // Use assistant avatar
@@ -1093,6 +1105,171 @@ class _BasicSettingsTabState extends State<_BasicSettingsTab> {
               ],
             ),
           ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showTtsVoiceSheet(BuildContext context, Assistant a) async {
+    final cs = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context)!;
+    final controller = TextEditingController(text: a.ttsVoice ?? '');
+    const presets = <(String, String)>[
+      ('kuon', '久远 (kuon)'),
+      ('alice', '有珠 (alice)'),
+      ('mayuri', '真由理 (mayuri)'),
+      ('firefly', '流萤 (firefly)'),
+      ('klee', '可莉 (klee)'),
+      ('ruanmei', '阮·梅 (ruanmei)'),
+      ('sparkle', '花火 (sparkle)'),
+    ];
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.overlaySurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final currentText = controller.text.trim();
+            return SafeArea(
+              top: false,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  top: 12,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 16,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: cs.onSurface.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        _TactileIconButton(
+                          icon: Lucide.X,
+                          color: cs.onSurface,
+                          size: 20,
+                          onTap: () => Navigator.of(ctx).pop(),
+                        ),
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              '专属语音音色 (TTS)',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: AppFontWeights.semibold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        _TactileRow(
+                          onTap: () {
+                            final v = controller.text.trim();
+                            context.read<AssistantProvider>().updateAssistant(
+                              a.copyWith(
+                                ttsVoice: v.isEmpty ? null : v,
+                                clearTtsVoice: v.isEmpty,
+                              ),
+                            );
+                            Navigator.of(ctx).pop();
+                          },
+                          pressedScale: 0.95,
+                          builder: (pressed) {
+                            final color = pressed
+                                ? cs.primary.withValues(alpha: 0.7)
+                                : cs.primary;
+                            return Text(
+                              l10n.assistantSettingsAddSheetSave,
+                              style: TextStyle(
+                                color: color,
+                                fontSize: 16,
+                                fontWeight: AppFontWeights.semibold,
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    TextField(
+                      controller: controller,
+                      onChanged: (_) => setModalState(() {}),
+                      decoration: InputDecoration(
+                        hintText: '留空则跟随全局默认音色，如 kuon / firefly',
+                        filled: true,
+                        fillColor: ctx.appColors.surfaceFill,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(
+                            color: cs.primary.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('跟随全局默认'),
+                          selected: currentText.isEmpty,
+                          onSelected: (_) {
+                            controller.clear();
+                            setModalState(() {});
+                          },
+                        ),
+                        for (final (voiceId, label) in presets)
+                          ChoiceChip(
+                            label: Text(label),
+                            selected: currentText == voiceId,
+                            onSelected: (_) {
+                              controller.text = voiceId;
+                              setModalState(() {});
+                            },
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '仅在使用 OpenAI Compatible / Realtime 语音服务时自动切换对应角色声线，留空则沿用全局默认设置。',
+                      style: TextStyle(
+                        color: cs.onSurface.withValues(alpha: 0.6),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
         );
       },
     );

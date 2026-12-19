@@ -472,13 +472,15 @@ class TtsProvider extends ChangeNotifier {
     bool flush = true,
     bool waitForCompletion = true,
     bool plainText = false,
+    String? voiceOverride,
   }) async {
     if (!_initialized) return;
     final selected = await _getSelectedNetworkService();
     if (selected != null && selected.enabled) {
+      final effective = applyTtsVoiceOverride(selected, voiceOverride);
       return _speakQueued(
         text,
-        networkService: selected,
+        networkService: effective,
         flush: flush,
         waitForCompletion: waitForCompletion,
         plainText: plainText,

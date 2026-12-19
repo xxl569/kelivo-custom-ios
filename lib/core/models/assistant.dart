@@ -44,6 +44,7 @@ class Assistant {
   final bool useAssistantName; // replace model name in chat with assistant name
   final String? chatModelProvider; // null -> use global default
   final String? chatModelId; // null -> use global default
+  final String? ttsVoice; // 助手专属 TTS 音色，null 表示跟随全局默认
   final double? temperature; // null to disable; else 0.0 - 2.0
   final double? topP; // null to disable; else 0.0 - 1.0
   final int contextMessageSize; // number of previous messages to include
@@ -132,6 +133,7 @@ class Assistant {
     this.useAssistantName = false,
     this.chatModelProvider,
     this.chatModelId,
+    this.ttsVoice,
     this.temperature,
     this.topP,
     this.contextMessageSize = 64,
@@ -191,6 +193,7 @@ class Assistant {
     bool? useAssistantName,
     String? chatModelProvider,
     String? chatModelId,
+    String? ttsVoice,
     double? temperature,
     double? topP,
     int? contextMessageSize,
@@ -240,6 +243,7 @@ class Assistant {
     List<PresetMessage>? presetMessages,
     List<AssistantRegex>? regexRules,
     bool clearChatModel = false,
+    bool clearTtsVoice = false,
     bool clearDefaultWorkspaceId = false,
     bool clearSkillIds = false,
     bool clearAvatar = false,
@@ -259,6 +263,7 @@ class Assistant {
           ? null
           : (chatModelProvider ?? this.chatModelProvider),
       chatModelId: clearChatModel ? null : (chatModelId ?? this.chatModelId),
+      ttsVoice: clearTtsVoice ? null : (ttsVoice ?? this.ttsVoice),
       temperature: clearTemperature ? null : (temperature ?? this.temperature),
       topP: clearTopP ? null : (topP ?? this.topP),
       contextMessageSize: contextMessageSize ?? this.contextMessageSize,
@@ -346,6 +351,7 @@ class Assistant {
     'useAssistantName': useAssistantName,
     'chatModelProvider': chatModelProvider,
     'chatModelId': chatModelId,
+    'ttsVoice': ttsVoice,
     'temperature': temperature,
     'topP': topP,
     'contextMessageSize': contextMessageSize,
@@ -412,6 +418,10 @@ class Assistant {
     id: json['id'] as String,
     name: (json['name'] as String?) ?? '',
     avatar: json['avatar'] as String?,
+    ttsVoice: () {
+      final raw = (json['ttsVoice'] as String?)?.trim();
+      return (raw == null || raw.isEmpty) ? null : raw;
+    }(),
     useAssistantAvatar: json['useAssistantAvatar'] as bool? ?? false,
     useAssistantName: json['useAssistantName'] as bool? ?? false,
     chatModelProvider: json['chatModelProvider'] as String?,

@@ -3116,12 +3116,23 @@ class HomePageController extends ChangeNotifier {
         ? projected.speech(mode)
         : TtsTextSelection.apply(message.content, mode: mode);
     if (text.trim().isEmpty) return;
+    final assistants = _context.read<AssistantProvider>();
+    final convoAssistantId = _chatService
+        .getConversation(message.conversationId)
+        ?.assistantId;
+    final boundVoice =
+        (convoAssistantId == null
+                ? assistants.currentAssistant
+                : assistants.getById(convoAssistantId) ??
+                      assistants.currentAssistant)
+            ?.ttsVoice;
     // Automatic narration acknowledges preparation, so ChatActions can release
     // generation resources while the independent speech session keeps running.
     await tts.speak(
       text,
       waitForCompletion: !autoPlay,
       plainText: projected.hasUi,
+      voiceOverride: boundVoice,
     );
   }
 
