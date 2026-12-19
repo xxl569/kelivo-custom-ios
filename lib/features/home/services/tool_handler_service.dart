@@ -1014,7 +1014,7 @@ class ToolHandlerService {
               }
               unawaited(
                 tts
-                    .speak(text, voiceOverride: assistant.ttsVoice)
+                    .speak(text, voiceOverride: assistant?.ttsVoice)
                     .catchError((Object error, StackTrace stack) {
                   FlutterError.reportError(
                     FlutterErrorDetails(
