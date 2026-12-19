@@ -76,22 +76,68 @@ class TtsTextChunker {
       segments.add(value);
     }
 
+    // 超长无句末标点时优先回退至最近的逗号/顿号/冒号/省略号，避免在词语中间硬截断
+    void flushWithSoftFallback(int limit) {
+      final value = buffer.toString();
+      if (value.isEmpty) return;
+      final splitAt = _findSoftBreakIndex(value, limit);
+      if (splitAt != null && splitAt > 0 && splitAt < value.length) {
+        segments.add(value.substring(0, splitAt));
+        buffer
+          ..clear()
+          ..write(value.substring(splitAt));
+        return;
+      }
+      flush();
+    }
+
     for (final rune in text.runes) {
       final char = String.fromCharCode(rune);
       final limit =
           segments.isEmpty && firstSegmentMaxLength != null
           ? firstSegmentMaxLength
           : maxChunkLength;
-      if (buffer.length + char.length > limit) flush();
+      if (buffer.length + char.length > limit) {
+        flushWithSoftFallback(limit);
+        if (buffer.length + char.length > limit) flush();
+      }
       buffer.write(char);
       final activeLimit =
           segments.isEmpty && firstSegmentMaxLength != null
           ? firstSegmentMaxLength
           : maxChunkLength;
-      if (_isSentenceBoundary(char) || buffer.length >= activeLimit) flush();
+      if (_isSentenceBoundary(char)) {
+        flush();
+      } else if (buffer.length >= activeLimit) {
+        flushWithSoftFallback(activeLimit);
+      }
     }
     flush();
     return segments;
+  }
+
+  static int? _findSoftBreakIndex(String value, int limit) {
+    final minPrefix = (limit * 0.35).floor().clamp(1, limit);
+    for (var i = value.length - 1; i >= minPrefix - 1; i--) {
+      final ch = value[i];
+      if (!_isSoftBoundary(ch)) continue;
+      // 跳过数字千分位逗号或时间冒号（如 1,000 / 12:30），避免误切数字
+      if ((ch == ',' || ch == ':') &&
+          i > 0 &&
+          i + 1 < value.length &&
+          _isAsciiDigit(value.codeUnitAt(i - 1)) &&
+          _isAsciiDigit(value.codeUnitAt(i + 1))) {
+        continue;
+      }
+      return i + 1;
+    }
+    return null;
+  }
+
+  static bool _isAsciiDigit(int unit) => unit >= 0x30 && unit <= 0x39;
+
+  static bool _isSoftBoundary(String char) {
+    return const {'，', '、', ',', '：', ':', '…'}.contains(char);
   }
 
   static bool _isSentenceBoundary(String char) {

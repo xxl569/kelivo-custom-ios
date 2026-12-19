@@ -69,7 +69,7 @@ void main() {
     });
   });
 
-  group('Custom Assistant TTS voice binding & cloud auto-wake', () {
+  group('Custom Assistant TTS voice binding & cloud chunk alignment', () {
     test('Assistant serializes, deserializes and clears ttsVoice cleanly', () {
       const a = Assistant(id: 'a1', name: '久远', ttsVoice: 'kuon');
       final json = a.toJson();
@@ -85,7 +85,7 @@ void main() {
       expect(legacy.ttsVoice, isNull);
     });
 
-    test('applyTtsVoiceOverride replaces OpenAI voice while preserving wakeUrl', () {
+    test('applyTtsVoiceOverride replaces OpenAI voice cleanly', () {
       final base = OpenAiTtsOptions(
         id: 'svc1',
         enabled: true,
@@ -94,7 +94,6 @@ void main() {
         baseUrl: 'https://tts.200203071.xyz/v1',
         model: 'tts-1',
         voice: 'kuon',
-        wakeUrl: 'https://example.com/wake',
       );
 
       final unchanged = applyTtsVoiceOverride(base, '  ');
@@ -103,40 +102,28 @@ void main() {
       final overridden =
           applyTtsVoiceOverride(base, 'firefly') as OpenAiTtsOptions;
       expect(overridden.voice, 'firefly');
-      expect(overridden.wakeUrl, 'https://example.com/wake');
       expect(overridden.baseUrl, base.baseUrl);
+      expect(networkTtsMaxCharsPerRequest(base), 70);
+      expect(networkTtsFirstChunkMaxChars(base), 42);
     });
 
-    test('OpenAiTtsOptions wakeUrl round-trip and auto-derivation for Yinse host', () {
-      final explicit = OpenAiTtsOptions(
-        enabled: true,
-        name: 'Custom',
-        apiKey: 'sk-abc',
-        baseUrl: 'https://custom.local/v1',
-        model: 'tts-1',
-        voice: 'kuon',
-        wakeUrl: 'https://ctrl.local/start?key=1',
-      );
-      final parsed =
-          TtsServiceOptions.fromJson(explicit.toJson()) as OpenAiTtsOptions;
-      expect(parsed.wakeUrl, 'https://ctrl.local/start?key=1');
-      expect(
-        NetworkTtsService.resolveOpenAiWakeUrl(parsed),
-        'https://ctrl.local/start?key=1',
-      );
+    test('falls back to comma boundaries on long unended clauses without splitting words', () {
+      const source =
+          '虽然今天傍晚的风有点凉，但是走在河边散步还是很舒服，而且远处的夕阳把整片天空都染成了漂亮的橘红色，让人忍不住想多停留一会儿';
+      final chunks = TtsTextChunker.split(source, maxChunkLength: 36);
 
-      final autoYinse = OpenAiTtsOptions(
-        enabled: true,
-        name: 'Yinse',
-        apiKey: 'sk-yinse-123',
-        baseUrl: 'https://tts.200203071.xyz/v1',
-        model: 'tts-1',
-        voice: 'kuon',
-      );
-      expect(
-        NetworkTtsService.resolveOpenAiWakeUrl(autoYinse),
-        'https://tts-ctrl.200203071.xyz/start?key=sk-yinse-123&format=text',
-      );
+      expect(chunks, hasLength(greaterThan(1)));
+      expect(chunks.map((c) => c.text).join(), source);
+      expect(chunks.every((c) => c.text.length <= 36), isTrue);
+      expect(chunks.first.text.endsWith('，'), isTrue);
+    });
+
+    test('does not break inside numeric thousands commas like 1,000', () {
+      const source = '本次测试总共统计了1,000条样本，并且每一条都核验通过了。';
+      final chunks = TtsTextChunker.split(source, maxChunkLength: 20);
+
+      expect(chunks.map((c) => c.text).join(), source);
+      expect(chunks.any((c) => c.text.contains('1,000')), isTrue);
     });
   });
 }

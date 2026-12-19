@@ -868,7 +868,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
   late final TextEditingController _baseCtl;
   late final TextEditingController _modelCtl;
   late final TextEditingController _voiceCtl;
-  late final TextEditingController _wakeUrlCtl;
   late final TextEditingController _emotionCtl;
   late final TextEditingController _speedCtl;
   late final TextEditingController _languageTypeCtl;
@@ -909,9 +908,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
     _baseCtl = TextEditingController(text: _baseUrlOf(initial));
     _modelCtl = TextEditingController(text: _modelOf(initial));
     _voiceCtl = TextEditingController(text: _voiceOf(initial));
-    _wakeUrlCtl = TextEditingController(
-      text: initial is OpenAiTtsOptions ? initial.wakeUrl : '',
-    );
     _emotionCtl = TextEditingController(
       text: (initial is MiniMaxTtsOptions) ? initial.emotion : '',
     );
@@ -1026,7 +1022,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
     _baseCtl.dispose();
     _modelCtl.dispose();
     _voiceCtl.dispose();
-    _wakeUrlCtl.dispose();
     _emotionCtl.dispose();
     _speedCtl.dispose();
     _languageTypeCtl.dispose();
@@ -1197,13 +1192,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
                               ),
                             ),
                           ),
-                        if (_kind == NetworkTtsKind.openai) ...[
-                          _TtsEditorTextField(
-                            label: '休眠唤醒 URL (可选)',
-                            controller: _wakeUrlCtl,
-                            hint: '留空自动适配，或填 https://.../start?key=...',
-                          ),
-                        ],
                         if (_kind == NetworkTtsKind.openaiRealtime) ...[
                           _TtsEditorTextField(
                             label: l10n.ttsServicesFieldInstructionLabel,
@@ -1592,7 +1580,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
     _pronunciationCtl.clear();
     _regionCtl.text = 'cn-beijing';
     _instructionCtl.clear();
-    _wakeUrlCtl.clear();
     _outputFormatCtl.text = switch (kind) {
       NetworkTtsKind.elevenlabs => 'mp3_44100_128',
       _ => 'mp3',
@@ -1641,7 +1628,6 @@ class _NetworkTtsEditorPageState extends State<_NetworkTtsEditorPage> {
           baseUrl: base,
           model: model,
           voice: voice,
-          wakeUrl: _wakeUrlCtl.text.trim(),
         );
       case NetworkTtsKind.deepseek:
         return DeepSeekTtsOptions(

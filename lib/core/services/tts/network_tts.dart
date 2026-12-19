@@ -346,7 +346,6 @@ abstract class TtsServiceOptions {
           baseUrl: baseUrl,
           model: model,
           voice: voice,
-          wakeUrl: (json['wakeUrl'] ?? '').toString().trim(),
         );
     }
   }
@@ -432,7 +431,6 @@ class OpenAiTtsOptions extends TtsServiceOptions {
   final String baseUrl;
   final String model;
   final String voice;
-  final String wakeUrl;
   OpenAiTtsOptions({
     super.id,
     required super.enabled,
@@ -441,7 +439,6 @@ class OpenAiTtsOptions extends TtsServiceOptions {
     required this.baseUrl,
     required this.model,
     required this.voice,
-    this.wakeUrl = '',
   }) : super(kind: NetworkTtsKind.openai);
 
   @override
@@ -454,7 +451,6 @@ class OpenAiTtsOptions extends TtsServiceOptions {
     'baseUrl': baseUrl,
     'model': model,
     'voice': voice,
-    if (wakeUrl.trim().isNotEmpty) 'wakeUrl': wakeUrl.trim(),
   };
 }
 
@@ -972,8 +968,8 @@ const Map<String, List<int>> fishAudioSampleRates = <String, List<int>>{
 
 int networkTtsMaxCharsPerRequest(TtsServiceOptions options) {
   if (options is GroqTtsOptions) return GroqTtsOptions.maxCharsPerRequest;
-  // OpenAI Compatible（常用于本地单卡自建 TTS）：将单段长度从 220 收紧至 90，缩短等待并提升流水线衔接触发频率
-  if (options is OpenAiTtsOptions) return 90;
+  // OpenAI Compatible（对齐云端 55/72 安全切句上限）：收紧至 70 字，每块云端一次推理直出，避免二次切分拼接
+  if (options is OpenAiTtsOptions) return 70;
   return 220;
 }
 
@@ -1003,7 +999,6 @@ TtsServiceOptions applyTtsVoiceOverride(
       baseUrl: service.baseUrl,
       model: service.model,
       voice: v,
-      wakeUrl: service.wakeUrl,
     );
   }
   if (service is OpenAiRealtimeTtsOptions) {
@@ -1373,47 +1368,6 @@ class NetworkTtsService {
     }
   }
 
-  static DateTime? _lastAutoWakeAt;
-
-  /// 解析 OpenAI Compatible TTS 的休眠远程唤醒地址：
-  /// 1) 优先使用用户显式填写的 wakeUrl；
-  /// 2) 留空时若命中 Yinse 云端固定网关 tts.200203071.xyz，自动推导对应的 tts-ctrl 开机接口。
-  static String resolveOpenAiWakeUrl(OpenAiTtsOptions opt) {
-    final explicit = opt.wakeUrl.trim();
-    if (explicit.isNotEmpty) return explicit;
-    final uri = Uri.tryParse(opt.baseUrl.trim());
-    if (uri != null &&
-        uri.host.toLowerCase() == 'tts.200203071.xyz' &&
-        opt.apiKey.trim().isNotEmpty) {
-      final encodedKey = Uri.encodeQueryComponent(opt.apiKey.trim());
-      return 'https://tts-ctrl.200203071.xyz/start?key=$encodedKey&format=text';
-    }
-    return '';
-  }
-
-  static void _triggerWakeInBackground(String wakeUrl) {
-    final now = DateTime.now();
-    if (_lastAutoWakeAt != null &&
-        now.difference(_lastAutoWakeAt!) < const Duration(seconds: 20)) {
-      return;
-    }
-    _lastAutoWakeAt = now;
-    final uri = Uri.tryParse(wakeUrl);
-    if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) return;
-    unawaited(() async {
-      final client = http.Client();
-      try {
-        await client
-            .post(uri, headers: const {'User-Agent': 'Kelivo-Custom-TTS/1.0'})
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {
-        // 唤醒请求失败不阻断前端错误提示
-      } finally {
-        client.close();
-      }
-    }());
-  }
-
   static Future<NetworkTtsResult> _openAiSpeech(
     OpenAiTtsOptions opt,
     String text,
@@ -1447,20 +1401,6 @@ class NetworkTtsService {
       );
       if (cancelled != null && await cancelled()) {
         throw _Cancelled();
-      }
-      if (resp.statusCode == 530 ||
-          resp.statusCode == 502 ||
-          resp.statusCode == 503) {
-        final wakeUrl = resolveOpenAiWakeUrl(opt);
-        if (wakeUrl.isNotEmpty) {
-          _triggerWakeInBackground(wakeUrl);
-          throw Exception(
-            '云端语音休眠中 (HTTP ${resp.statusCode})，已自动发送远程开机指令，约 1~2 分钟就绪后请重新点击朗读',
-          );
-        }
-        throw Exception(
-          '云端语音服务暂不可用 (HTTP ${resp.statusCode})，请确认云端节点已启动',
-        );
       }
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw Exception(
