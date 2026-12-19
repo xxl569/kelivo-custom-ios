@@ -1123,14 +1123,15 @@ class _BasicSettingsTabState extends State<_BasicSettingsTab> {
       ('ruanmei', '阮·梅 (ruanmei)'),
       ('sparkle', '花火 (sparkle)'),
     ];
-    await showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.overlaySurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
+    try {
+      await showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: context.overlaySurface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+        ),
+        builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setModalState) {
             final currentText = controller.text.trim();
@@ -1271,8 +1272,11 @@ class _BasicSettingsTabState extends State<_BasicSettingsTab> {
             );
           },
         );
-      },
-    );
+        },
+      );
+    } finally {
+      controller.dispose();
+    }
   }
 }
 

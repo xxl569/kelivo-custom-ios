@@ -118,10 +118,10 @@ class TtsTextChunker {
 
   static int? _findSoftBreakIndex(String value, int limit) {
     final minPrefix = (limit * 0.35).floor().clamp(1, limit);
+    // 第一优先：中文/英文标点软边界（跳过数字千分位逗号与时间冒号）
     for (var i = value.length - 1; i >= minPrefix - 1; i--) {
       final ch = value[i];
       if (!_isSoftBoundary(ch)) continue;
-      // 跳过数字千分位逗号或时间冒号（如 1,000 / 12:30），避免误切数字
       if ((ch == ',' || ch == ':') &&
           i > 0 &&
           i + 1 < value.length &&
@@ -130,6 +130,12 @@ class TtsTextChunker {
         continue;
       }
       return i + 1;
+    }
+    // 第二优先：纯英文或带空格长句无标点时，退回最后一个空格边界避免硬劈单词
+    for (var i = value.length - 1; i >= minPrefix - 1; i--) {
+      if (value[i] == ' ') {
+        return i + 1;
+      }
     }
     return null;
   }

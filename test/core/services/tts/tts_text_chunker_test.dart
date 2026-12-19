@@ -125,5 +125,16 @@ void main() {
       expect(chunks.map((c) => c.text).join(), source);
       expect(chunks.any((c) => c.text.contains('1,000')), isTrue);
     });
+
+    test('falls back to whitespace on long unpunctuated English text without splitting words', () {
+      const source =
+          'internationalization compatibility architecture verification pipeline completes cleanly';
+      final chunks = TtsTextChunker.split(source, maxChunkLength: 36);
+
+      expect(chunks, hasLength(greaterThan(1)));
+      expect(chunks.map((c) => c.text).join(), source);
+      expect(chunks.every((c) => c.text.length <= 36), isTrue);
+      expect(chunks.first.text.endsWith(' '), isTrue);
+    });
   });
 }

@@ -1838,6 +1838,7 @@ class _DesktopAssistantBasicPaneState
     extends State<_DesktopAssistantBasicPane> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _maxTokensCtrl;
+  late final TextEditingController _ttsVoiceCtrl;
   bool _hoverChatModel = false;
   bool _hoverBgChooser = false;
   final GlobalKey _avatarKey = GlobalKey();
@@ -1848,6 +1849,7 @@ class _DesktopAssistantBasicPaneState
     final a = context.read<AssistantProvider>().getById(widget.assistantId)!;
     _nameCtrl = TextEditingController(text: a.name);
     _maxTokensCtrl = TextEditingController(text: a.maxTokens?.toString() ?? '');
+    _ttsVoiceCtrl = TextEditingController(text: a.ttsVoice ?? '');
   }
 
   @override
@@ -1857,6 +1859,7 @@ class _DesktopAssistantBasicPaneState
       final a = context.read<AssistantProvider>().getById(widget.assistantId)!;
       _nameCtrl.text = a.name;
       _maxTokensCtrl.text = a.maxTokens?.toString() ?? '';
+      _ttsVoiceCtrl.text = a.ttsVoice ?? '';
     }
   }
 
@@ -1864,6 +1867,7 @@ class _DesktopAssistantBasicPaneState
   void dispose() {
     _nameCtrl.dispose();
     _maxTokensCtrl.dispose();
+    _ttsVoiceCtrl.dispose();
     super.dispose();
   }
 
@@ -2310,6 +2314,105 @@ class _DesktopAssistantBasicPaneState
                         );
                       },
                     ),
+                  ),
+                ],
+              ),
+            ),
+            sectionDivider(),
+            // 助手专属 TTS 音色（宽屏 / iPad / 桌面布局同步支持）
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  labelWithHelp(
+                    '专属语音音色 (TTS)',
+                    '仅在使用 OpenAI Compatible / Realtime 语音服务时自动切换对应角色声线，留空则沿用全局默认设置。',
+                  ),
+                  const SizedBox(height: 8),
+                  Focus(
+                    onFocusChange: (has) {
+                      if (!has) {
+                        final trimmed = _ttsVoiceCtrl.text.trim();
+                        context.read<AssistantProvider>().updateAssistant(
+                          a.copyWith(
+                            ttsVoice: trimmed.isEmpty ? null : trimmed,
+                            clearTtsVoice: trimmed.isEmpty,
+                          ),
+                        );
+                      }
+                    },
+                    child: TextField(
+                      controller: _ttsVoiceCtrl,
+                      decoration: InputDecoration(
+                        hintText: '留空跟随全局默认，如 kuon / firefly',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 16,
+                        ),
+                        filled: true,
+                        fillColor: context.appColors.surfaceFill,
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: 0.2),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                            color: cs.primary.withValues(alpha: 0.5),
+                          ),
+                        ),
+                      ),
+                      style: const TextStyle(fontSize: 13.5),
+                      onSubmitted: (v) {
+                        final trimmed = v.trim();
+                        context.read<AssistantProvider>().updateAssistant(
+                          a.copyWith(
+                            ttsVoice: trimmed.isEmpty ? null : trimmed,
+                            clearTtsVoice: trimmed.isEmpty,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('跟随全局默认'),
+                        selected: (a.ttsVoice ?? '').trim().isEmpty,
+                        onSelected: (_) {
+                          _ttsVoiceCtrl.clear();
+                          context.read<AssistantProvider>().updateAssistant(
+                            a.copyWith(clearTtsVoice: true),
+                          );
+                        },
+                      ),
+                      for (final (voiceId, label) in const <(String, String)>[
+                        ('kuon', '久远'),
+                        ('alice', '有珠'),
+                        ('mayuri', '真由理'),
+                        ('firefly', '流萤'),
+                        ('klee', '可莉'),
+                        ('ruanmei', '阮·梅'),
+                        ('sparkle', '花火'),
+                      ])
+                        ChoiceChip(
+                          label: Text(label),
+                          selected: (a.ttsVoice ?? '').trim() == voiceId,
+                          onSelected: (_) {
+                            _ttsVoiceCtrl.text = voiceId;
+                            context.read<AssistantProvider>().updateAssistant(
+                              a.copyWith(ttsVoice: voiceId),
+                            );
+                          },
+                        ),
+                    ],
                   ),
                 ],
               ),
