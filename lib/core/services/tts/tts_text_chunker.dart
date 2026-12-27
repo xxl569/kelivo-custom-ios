@@ -19,6 +19,7 @@ class TtsTextChunker {
     String text, {
     int maxChunkLength = 220,
     int? firstChunkMaxLength,
+    int? secondChunkMaxLength,
   }) {
     final normalized = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (normalized.isEmpty) return const <TtsTextChunk>[];
@@ -30,6 +31,9 @@ class TtsTextChunker {
     final firstMax = firstChunkMaxLength == null
         ? safeMax
         : firstChunkMaxLength.clamp(2, safeMax).toInt();
+    final secondMax = secondChunkMaxLength == null
+        ? safeMax
+        : secondChunkMaxLength.clamp(2, safeMax).toInt();
     final segments = _splitIntoSegments(
       normalized,
       safeMax,
@@ -37,18 +41,34 @@ class TtsTextChunker {
     );
     final chunks = <String>[];
 
-    for (final segment in segments) {
+    void appendPiece(String piece) {
+      if (piece.isEmpty) return;
       if (chunks.isEmpty) {
-        chunks.add(segment);
-        continue;
+        chunks.add(piece);
+        return;
       }
-      final currentLimit = chunks.length == 1 ? firstMax : safeMax;
-      final merged = chunks.last + segment;
+      final currentLimit = chunks.length == 1
+          ? firstMax
+          : (chunks.length == 2 ? secondMax : safeMax);
+      final merged = chunks.last + piece;
       if (merged.length <= currentLimit) {
         chunks[chunks.length - 1] = merged;
-      } else {
-        chunks.add(segment);
+        return;
       }
+      final nextLimit = chunks.length == 1 ? secondMax : safeMax;
+      if (piece.length > nextLimit) {
+        final parts = _splitOversizedSegment(piece, nextLimit);
+        chunks.add(parts.first);
+        for (var i = 1; i < parts.length; i++) {
+          appendPiece(parts[i]);
+        }
+      } else {
+        chunks.add(piece);
+      }
+    }
+
+    for (final segment in segments) {
+      appendPiece(segment);
     }
 
     var offset = 0;
@@ -59,6 +79,31 @@ class TtsTextChunker {
       offset += value.length;
     }
     return result;
+  }
+
+  static List<String> _splitOversizedSegment(String segment, int limit) {
+    final out = <String>[];
+    var rest = segment;
+    while (rest.length > limit) {
+      final candidate = rest.substring(0, limit);
+      final splitAt = _findSoftBreakIndex(candidate, limit);
+      if (splitAt != null && splitAt > 0 && splitAt < rest.length) {
+        out.add(rest.substring(0, splitAt));
+        rest = rest.substring(splitAt);
+      } else {
+        // 避免在 UTF-16 代理对中间硬切
+        var cut = limit;
+        if (cut > 1 &&
+            rest.codeUnitAt(cut - 1) >= 0xd800 &&
+            rest.codeUnitAt(cut - 1) <= 0xdbff) {
+          cut -= 1;
+        }
+        out.add(rest.substring(0, cut));
+        rest = rest.substring(cut);
+      }
+    }
+    if (rest.isNotEmpty) out.add(rest);
+    return out;
   }
 
   static List<String> _splitIntoSegments(

@@ -105,6 +105,28 @@ void main() {
       expect(overridden.baseUrl, base.baseUrl);
       expect(networkTtsMaxCharsPerRequest(base), 70);
       expect(networkTtsFirstChunkMaxChars(base), 42);
+      expect(networkTtsSecondChunkMaxChars(base), 44);
+      expect(networkTtsPrefetchCount(base), 4);
+    });
+
+    test('supports progressive 42 -> 44 -> 70 chunking including oversized second sentence', () {
+      const source =
+          '第一段刚好控制在四十来字以内，确保首句能够极快出声。'
+          '第二段是一个故意写得很长的超长句子，中间带着逗号停顿，测试超过四十四字时能按逗号优雅拆分而不是硬生生截断词语。'
+          '第三段和第四段则可以放宽到七十字以内合并，提升后续蓄水池稳态吞吐效率。';
+      final chunks = TtsTextChunker.split(
+        source,
+        maxChunkLength: 70,
+        firstChunkMaxLength: 42,
+        secondChunkMaxLength: 44,
+      );
+
+      expect(chunks, hasLength(greaterThanOrEqualTo(3)));
+      expect(chunks[0].text.length, lessThanOrEqualTo(42));
+      expect(chunks[1].text.length, lessThanOrEqualTo(44));
+      expect(chunks.every((c) => c.text.length <= 70), isTrue);
+      expect(chunks.map((c) => c.text).join(), source);
+      expect(chunks.last.endOffset, source.length);
     });
 
     test('falls back to comma boundaries on long unended clauses without splitting words', () {

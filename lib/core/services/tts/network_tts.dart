@@ -976,8 +976,13 @@ int networkTtsMaxCharsPerRequest(TtsServiceOptions options) {
 int? networkTtsFirstChunkMaxChars(TtsServiceOptions options) =>
     options is OpenAiTtsOptions ? 42 : null;
 
+/// 第 2 块对齐云端单句舒适上限（44 字），确保首块播完前第 2 块必然提前算完落盘，消除首二块断档。
+int? networkTtsSecondChunkMaxChars(TtsServiceOptions options) =>
+    options is OpenAiTtsOptions ? 44 : null;
+
+/// 预取蓄水池窗口：首块开播后后台提前排队预取最多 4 块，由云端 FIFO 队列连续满载算完并囤入本地缓存。
 int networkTtsPrefetchCount(TtsServiceOptions options) =>
-    options is OpenAiTtsOptions ? 1 : 3;
+    options is OpenAiTtsOptions ? 4 : 3;
 
 bool networkTtsPrefetchAfterCurrentReady(TtsServiceOptions options) =>
     options is OpenAiTtsOptions;

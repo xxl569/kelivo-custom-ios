@@ -68,6 +68,8 @@ class TtsProvider extends ChangeNotifier {
   final _networkCache = <int, Future<io.File>>{};
   final _resolvedNetworkChunks = <int, io.File>{};
   final _temporaryAudio = <io.File>{};
+  http.Client? _networkHttpClient;
+  Timer? _staggeredPrefetchTimer;
 
   TtsPlaybackTimeline _timeline = TtsPlaybackTimeline(const <TtsTextChunk>[]);
   TtsPlaybackState _playbackState = const TtsPlaybackState();
@@ -126,6 +128,28 @@ class TtsProvider extends ChangeNotifier {
 
   void _releaseSpeechAudio() {
     unawaited(_background.setAudioOwner('speech', false));
+  }
+
+  bool _isNetworkChunkReady(int index) {
+    if (index < 0 || index >= _chunks.length) return false;
+    final file = _resolvedNetworkChunks[index];
+    return file != null && file.existsSync();
+  }
+
+  void _closeNetworkHttpClient() {
+    _staggeredPrefetchTimer?.cancel();
+    _staggeredPrefetchTimer = null;
+    final client = _networkHttpClient;
+    _networkHttpClient = null;
+    if (client != null) {
+      try {
+        client.close();
+      } catch (_) {}
+    }
+  }
+
+  http.Client _ensureNetworkHttpClient() {
+    return _networkHttpClient ??= http.Client();
   }
 
   bool get isAvailable => _initialized;
@@ -261,7 +285,13 @@ class TtsProvider extends ChangeNotifier {
     _playerStateSub = _player.onPlayerStateChanged.listen((state) {
       if (state != PlayerState.playing) {
         if (_usingNetwork) {
-          _releaseSpeechAudio();
+          final seamlessNextReady =
+              state == PlayerState.completed &&
+              !_isPaused &&
+              _isNetworkChunkReady(_currentChunkIndex + 1);
+          if (!seamlessNextReady) {
+            _releaseSpeechAudio();
+          }
         } else {
           _previewPlaying = false;
           _releaseSpeechWork();
@@ -541,6 +571,9 @@ class TtsProvider extends ChangeNotifier {
       firstChunkMaxLength: networkService == null
           ? null
           : networkTtsFirstChunkMaxChars(networkService),
+      secondChunkMaxLength: networkService == null
+          ? null
+          : networkTtsSecondChunkMaxChars(networkService),
     );
     final useCache = _cacheNetworkAudioForReplay && networkService != null;
     final serviceKey = useCache
@@ -572,6 +605,10 @@ class TtsProvider extends ChangeNotifier {
 
     _previewPlaying = false;
     _usingNetwork = networkService != null;
+    _closeNetworkHttpClient();
+    if (_usingNetwork) {
+      _ensureNetworkHttpClient();
+    }
     _networkCache.clear();
     _chunks
       ..clear()
@@ -817,17 +854,47 @@ class TtsProvider extends ChangeNotifier {
         }
         _currentChunkPosition = Duration.zero;
         _currentChunkDuration = null;
-        _updatePlaybackState(
-          status: TtsPlaybackStatus.buffering,
-          currentChunkIndex: chunkIndex,
-        );
-        _releaseSpeechAudio();
-        final file = await _networkFileFor(
-          service,
-          session,
-          chunkIndex,
-          consume: true,
-        );
+        final preloadedFile = _resolvedNetworkChunks[chunkIndex];
+        final isReadyInPool =
+            preloadedFile != null && preloadedFile.existsSync();
+        if (!isReadyInPool) {
+          _updatePlaybackState(
+            status: TtsPlaybackStatus.buffering,
+            currentChunkIndex: chunkIndex,
+          );
+          _releaseSpeechAudio();
+        } else {
+          _updatePlaybackState(currentChunkIndex: chunkIndex);
+        }
+        // 首块错峰 350ms 提前将第 2 块送入云端 FIFO 队列预翻译并贴身排队，消灭首二块间的网络空窗
+        if (deferPrefetch &&
+            chunkIndex == 0 &&
+            _chunks.length > 1 &&
+            !_networkCache.containsKey(1)) {
+          _staggeredPrefetchTimer?.cancel();
+          _staggeredPrefetchTimer = Timer(
+            const Duration(milliseconds: 350),
+            () {
+              if (session != _sessionId ||
+                  _isPaused ||
+                  _chunks.length <= 1 ||
+                  _networkCache.containsKey(1)) {
+                return;
+              }
+              _networkFileFor(service, session, 1);
+            },
+          );
+        }
+        final file = isReadyInPool
+            ? preloadedFile
+            : await _networkFileFor(
+                service,
+                session,
+                chunkIndex,
+                consume: true,
+              );
+        _staggeredPrefetchTimer?.cancel();
+        _staggeredPrefetchTimer = null;
         if (!_backgroundSpeechAllowed && session == _sessionId) {
           _isPaused = true;
           _updatePlaybackState(status: TtsPlaybackStatus.paused);
@@ -837,7 +904,7 @@ class TtsProvider extends ChangeNotifier {
         }
         if (session != _sessionId) break;
         if (_currentChunkIndex != chunkIndex) continue;
-        // 顺序流水线预取：当前块拿到并即将开播瞬间，才后台预取下一块，避免首段缓冲时并发抢占单卡 GPU
+        // 蓄水池滚动预取：当前块就绪开播瞬间立即补满后续预取窗口，云端按 FIFO 连续满载预生成
         if (deferPrefetch && chunkIndex + 1 < _chunks.length) {
           _prefetchNetworkChunks(service, session, chunkIndex + 1);
         }
@@ -847,6 +914,8 @@ class TtsProvider extends ChangeNotifier {
           file,
           session: session,
           seekOffset: seekOffset,
+          skipStopDelay:
+              isReadyInPool && chunkIndex > 0 && seekOffset == Duration.zero,
         );
         if (!played) continue;
         if (session != _sessionId) break;
@@ -930,7 +999,7 @@ class TtsProvider extends ChangeNotifier {
       final result = await NetworkTtsService.synthesize(
         options: service,
         text: text,
-        client: client,
+        client: client ?? _networkHttpClient,
         cancelled: cancelled,
       );
       if (result.bytes.isEmpty) {
@@ -1049,9 +1118,12 @@ class TtsProvider extends ChangeNotifier {
     io.File file, {
     required int session,
     Duration seekOffset = Duration.zero,
+    bool skipStopDelay = false,
   }) async {
-    await _player.stop();
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+    if (!skipStopDelay) {
+      await _player.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
     if (session != _sessionId) return false;
     if (_isPaused || !_backgroundSpeechAllowed) {
       _isPaused = true;
@@ -1333,6 +1405,7 @@ class TtsProvider extends ChangeNotifier {
   void _finishPlayback({required TtsPlaybackStatus status, String? error}) {
     _systemUtterance = null;
     _submittedSystemSpeed = null;
+    _closeNetworkHttpClient();
     _releaseSpeechWork();
     _isSpeaking = false;
     _isPaused = false;
@@ -1367,6 +1440,7 @@ class TtsProvider extends ChangeNotifier {
     _systemUtterance = null;
     _submittedSystemSpeed = null;
     _previewPlaying = false;
+    _closeNetworkHttpClient();
     _releaseSpeechWork();
     _chunks.clear();
     _networkCache.clear();
@@ -1528,6 +1602,7 @@ class TtsProvider extends ChangeNotifier {
   @override
   void dispose() {
     _sessionId++;
+    _closeNetworkHttpClient();
     _replayCache.retain({});
     _completeNetworkChunk();
     _speakingCompleter?.complete();
